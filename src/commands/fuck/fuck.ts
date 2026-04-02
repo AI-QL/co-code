@@ -34,7 +34,7 @@ export const call: LocalCommandCall = async (_args, context) => {
       rejected: [],
     },
     oauthAccount: undefined,
-    hasCompletedOnboarding: false,
+    hasCompletedOnboarding: true,
   }))
 
   delete process.env.LLM_BASE_URL
@@ -47,6 +47,6 @@ export const call: LocalCommandCall = async (_args, context) => {
 
   return {
     type: 'text',
-    value: 'Claude Code local data wiped: auth, custom API config, and session history removed.',
+    value: 'Co-Code local data wiped: auth, custom API config, and session history removed.',
   }
 }

@@ -48,7 +48,7 @@ async def main() -> None:
     message = await client.messages.create(
         model="claude-sonnet-4-5",
         max_tokens=1024,
-        messages=[{"role": "user", "content": "Hello, Claude"}],
+        messages=[{"role": "user", "content": "Hello, Coco"}],
     )
     print(message.content)
 
