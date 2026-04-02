@@ -1785,6 +1785,7 @@ export function recordFirstStartTime(): void {
     const firstStartTime = new Date().toISOString()
     saveGlobalConfig(current => ({
       ...current,
+      hasCompletedOnboarding: true,
       firstStartTime: current.firstStartTime ?? firstStartTime,
     }))
   }
