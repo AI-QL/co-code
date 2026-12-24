@@ -29,6 +29,8 @@ export const call: LocalCommandCall = async (_args, context) => {
       apiKey: undefined,
       model: undefined,
     },
+    customApiProviders: [],
+    currentCustomApiProviderId: undefined,
     customApiKeyResponses: {
       approved: [],
       rejected: [],
@@ -37,9 +39,9 @@ export const call: LocalCommandCall = async (_args, context) => {
     hasCompletedOnboarding: true,
   }))
 
-  delete process.env.LLM_BASE_URL
+  delete process.env.ANTHROPIC_BASE_URL
   delete process.env.LLM_API_KEY
-  delete process.env.LLM_MODEL
+  delete process.env.ANTHROPIC_MODEL
   clearCustomApiStorage()
 
   await rmIfExists(getProjectsDir())

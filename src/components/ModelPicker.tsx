@@ -8,9 +8,9 @@ import { FAST_MODE_MODEL_DISPLAY, isFastModeAvailable, isFastModeCooldown, isFas
 import { Box, Text } from '../ink.js';
 import { useKeybindings } from '../keybindings/useKeybinding.js';
 import { useAppState, useSetAppState } from '../state/AppState.js';
-import { convertEffortValueToLevel, type EffortLevel, getDefaultEffortForModel, modelSupportsEffort, modelSupportsMaxEffort, resolvePickerEffortPersistence, toPersistableEffort } from '../utils/effort.js';
+import { convertEffortValueToLevel, type EffortLevel, getDefaultEffortForModel, modelSupportsEffort, modelSupportsMaxEffort, modelSupportsNoThinking, resolvePickerEffortPersistence } from '../utils/effort.js';
 import { getDefaultMainLoopModel, type ModelSetting, modelDisplayString, parseUserSpecifiedModel } from '../utils/model/model.js';
-import { getModelOptions } from '../utils/model/modelOptions.js';
+import { getModelOptions, type ModelOption } from '../utils/model/modelOptions.js';
 import { getSettingsForSource, updateSettingsForSource } from '../utils/settings/settings.js';
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js';
 import { Select } from './CustomSelect/index.js';
@@ -21,7 +21,7 @@ import { effortLevelToSymbol } from './EffortIndicator.js';
 export type Props = {
   initial: string | null;
   sessionModel?: ModelSetting;
-  onSelect: (model: string | null, effort: EffortLevel | undefined) => void;
+  onSelect: (model: string | null, effort: EffortLevel | undefined, option?: ModelOption) => void;
   onCancel?: () => void;
   isStandaloneCommand?: boolean;
   showFastModeNotice?: boolean;
@@ -124,7 +124,7 @@ export function ModelPicker(t0) {
   const selectOptions = t5;
   let t6;
   if ($[14] !== initialValue || $[15] !== selectOptions) {
-    t6 = selectOptions.some(_ => _.value === initialValue) ? initialValue : selectOptions[0]?.value ?? undefined;
+    t6 = selectOptions.some(_ => _.value === initialValue || extractModelValue(_.value) === initialValue) ? initialValue : selectOptions[0]?.value ?? undefined;
     $[14] = initialValue;
     $[15] = selectOptions;
     $[16] = t6;
@@ -136,7 +136,7 @@ export function ModelPicker(t0) {
   const hiddenCount = Math.max(0, selectOptions.length - visibleCount);
   let t7;
   if ($[17] !== focusedValue || $[18] !== selectOptions) {
-    t7 = selectOptions.find(opt_1 => opt_1.value === focusedValue)?.label;
+    t7 = selectOptions.find(opt_1 => extractModelValue(opt_1.value) === focusedValue)?.label;
     $[17] = focusedValue;
     $[18] = selectOptions;
     $[19] = t7;
@@ -145,59 +145,65 @@ export function ModelPicker(t0) {
   }
   const focusedModelName = t7;
   let focusedSupportsEffort;
+  let focusedSupportsNoThinking;
   let t8;
   if ($[20] !== focusedValue) {
     const focusedModel = resolveOptionModel(focusedValue);
     focusedSupportsEffort = focusedModel ? modelSupportsEffort(focusedModel) : false;
+    focusedSupportsNoThinking = focusedModel ? modelSupportsNoThinking(focusedModel) : false;
     t8 = focusedModel ? modelSupportsMaxEffort(focusedModel) : false;
     $[20] = focusedValue;
     $[21] = focusedSupportsEffort;
-    $[22] = t8;
+    $[22] = focusedSupportsNoThinking;
+    $[23] = t8;
   } else {
     focusedSupportsEffort = $[21];
-    t8 = $[22];
+    focusedSupportsNoThinking = $[22];
+    t8 = $[23];
   }
   const focusedSupportsMax = t8;
   let t9;
-  if ($[23] !== focusedValue) {
+  if ($[24] !== focusedValue) {
     t9 = getDefaultEffortLevelForOption(focusedValue);
-    $[23] = focusedValue;
-    $[24] = t9;
+    $[24] = focusedValue;
+    $[25] = t9;
   } else {
-    t9 = $[24];
+    t9 = $[25];
   }
   const focusedDefaultEffort = t9;
   const displayEffort = effort === "max" && !focusedSupportsMax ? "high" : effort;
   let t10;
-  if ($[25] !== effortValue || $[26] !== hasToggledEffort) {
+  if ($[26] !== effortValue || $[27] !== hasToggledEffort) {
     t10 = value => {
-      setFocusedValue(value);
+      const fv = extractModelValue(value)
+      setFocusedValue(fv);
       if (!hasToggledEffort && effortValue === undefined) {
-        setEffort(getDefaultEffortLevelForOption(value));
+        setEffort(getDefaultEffortLevelForOption(fv));
       }
     };
-    $[25] = effortValue;
-    $[26] = hasToggledEffort;
-    $[27] = t10;
+    $[26] = effortValue;
+    $[27] = hasToggledEffort;
+    $[28] = t10;
   } else {
-    t10 = $[27];
+    t10 = $[28];
   }
   const handleFocus = t10;
   let t11;
-  if ($[28] !== focusedDefaultEffort || $[29] !== focusedSupportsEffort || $[30] !== focusedSupportsMax) {
+  if ($[29] !== focusedDefaultEffort || $[30] !== focusedSupportsEffort || $[31] !== focusedSupportsMax || $[32] !== focusedSupportsNoThinking) {
     t11 = direction => {
       if (!focusedSupportsEffort) {
         return;
       }
-      setEffort(prev => cycleEffortLevel(prev ?? focusedDefaultEffort, direction, focusedSupportsMax));
+      setEffort(prev => cycleEffortLevel(prev ?? focusedDefaultEffort, direction, focusedSupportsMax, focusedSupportsNoThinking));
       setHasToggledEffort(true);
     };
-    $[28] = focusedDefaultEffort;
-    $[29] = focusedSupportsEffort;
-    $[30] = focusedSupportsMax;
-    $[31] = t11;
+    $[29] = focusedDefaultEffort;
+    $[30] = focusedSupportsEffort;
+    $[31] = focusedSupportsMax;
+    $[32] = focusedSupportsNoThinking;
+    $[33] = t11;
   } else {
-    t11 = $[31];
+    t11 = $[33];
   }
   const handleCycleEffort = t11;
   let t12;
@@ -227,26 +233,25 @@ export function ModelPicker(t0) {
       logEvent("tengu_model_command_menu_effort", {
         effort: effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
       });
+      const modelValue = extractModelValue(value_0)
       if (!skipSettingsWrite) {
-        const effortLevel = resolvePickerEffortPersistence(effort, getDefaultEffortLevelForOption(value_0), getSettingsForSource("userSettings")?.effortLevel, hasToggledEffort);
-        const persistable = toPersistableEffort(effortLevel);
-        if (persistable !== undefined) {
-          updateSettingsForSource("userSettings", {
-            effortLevel: persistable
-          });
-        }
+        const effortLevel = resolvePickerEffortPersistence(effort, getDefaultEffortLevelForOption(modelValue), getSettingsForSource("userSettings")?.effortLevel, hasToggledEffort);
+        updateSettingsForSource("userSettings", {
+          effortLevel: effortLevel === 'none' ? undefined : effortLevel as 'low' | 'medium' | 'high' | 'max' | undefined
+        });
         setAppState(prev_0 => ({
           ...prev_0,
           effortValue: effortLevel
         }));
       }
-      const selectedModel = resolveOptionModel(value_0);
+      const selectedModel = resolveOptionModel(modelValue);
       const selectedEffort = hasToggledEffort && selectedModel && modelSupportsEffort(selectedModel) ? effort : undefined;
-      if (value_0 === NO_PREFERENCE) {
-        onSelect(null, selectedEffort);
+      const selectedOption = optionsWithInitial.find(opt => makeOptionKey(opt) === value_0);
+      if (modelValue === NO_PREFERENCE) {
+        onSelect(null, selectedEffort, selectedOption);
         return;
       }
-      onSelect(value_0, selectedEffort);
+      onSelect(modelValue, selectedEffort, selectedOption);
     };
     $[35] = effort;
     $[36] = hasToggledEffort;
@@ -294,11 +299,11 @@ export function ModelPicker(t0) {
   const t20 = onCancel ?? _temp4;
   let t21;
   if ($[49] !== handleFocus || $[50] !== handleSelect || $[51] !== initialFocusValue || $[52] !== initialValue || $[53] !== selectOptions || $[54] !== t20 || $[55] !== visibleCount) {
-    t21 = <Box flexDirection="column"><Select defaultValue={initialValue} defaultFocusValue={initialFocusValue} options={selectOptions} onChange={handleSelect} onFocus={handleFocus} onCancel={t20} visibleOptionCount={visibleCount} /></Box>;
+    t21 = <Box flexDirection="column"><Select defaultValue={initialFocusValue} defaultFocusValue={initialFocusValue} options={selectOptions} onChange={handleSelect} onFocus={handleFocus} onCancel={t20} visibleOptionCount={visibleCount} /></Box>;
     $[49] = handleFocus;
     $[50] = handleSelect;
     $[51] = initialFocusValue;
-    $[52] = initialValue;
+    $[52] = initialFocusValue;
     $[53] = selectOptions;
     $[54] = t20;
     $[55] = visibleCount;
@@ -387,10 +392,19 @@ export function ModelPicker(t0) {
 }
 function _temp4() {}
 function _temp3(opt_0) {
+  const base = opt_0.value === null ? NO_PREFERENCE : opt_0.value
   return {
     ...opt_0,
-    value: opt_0.value === null ? NO_PREFERENCE : opt_0.value
+    value: opt_0.providerId ? `${base}\x00${opt_0.providerId}` : base
   };
+}
+function makeOptionKey(opt) {
+  const base = opt.value === null ? NO_PREFERENCE : opt.value
+  return opt.providerId ? `${base}\x00${opt.providerId}` : base
+}
+function extractModelValue(key) {
+  const sepIdx = key.indexOf('\x00')
+  return sepIdx >= 0 ? key.slice(0, sepIdx) : key
 }
 function _temp2(s_0) {
   return s_0.effortValue;
@@ -408,7 +422,7 @@ function EffortLevelIndicator(t0) {
     effort
   } = t0;
   const t1 = effort ? "claude" : "subtle";
-  const t2 = effort ?? "low";
+  const t2 = effort === "none" ? "low" : effort ?? "low";
   let t3;
   if ($[0] !== t2) {
     t3 = effortLevelToSymbol(t2);
@@ -428,8 +442,8 @@ function EffortLevelIndicator(t0) {
   }
   return t4;
 }
-function cycleEffortLevel(current: EffortLevel, direction: 'left' | 'right', includeMax: boolean): EffortLevel {
-  const levels: EffortLevel[] = includeMax ? ['low', 'medium', 'high', 'max'] : ['low', 'medium', 'high'];
+function cycleEffortLevel(current: EffortLevel, direction: 'left' | 'right', includeMax: boolean, includeNone: boolean): EffortLevel {
+  const levels: EffortLevel[] = includeMax ? [...(includeNone ? ['none' as EffortLevel] : []), 'low', 'medium', 'high', 'max'] : [...(includeNone ? ['none' as EffortLevel] : []), 'low', 'medium', 'high'];
   // If the current level isn't in the cycle (e.g. 'max' after switching to a
   // non-Opus model), clamp to 'high'.
   const idx = levels.indexOf(current);

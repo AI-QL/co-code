@@ -109,11 +109,11 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
       schedule?: (fn: () => Promise<void>, delayMs: number) => () => void
     } = {},
   ) {
-    // Default: prod, except when LLM_BASE_URL is explicitly staging.
+    // Default: prod, except when ANTHROPIC_BASE_URL is explicitly staging.
     // Overridable via tengu_1p_event_batch_config.baseUrl.
     const baseUrl =
       options.baseUrl ||
-      (process.env.LLM_BASE_URL === 'https://api-staging.anthropic.com'
+      (process.env.ANTHROPIC_BASE_URL === 'https://api-staging.anthropic.com'
         ? 'https://api-staging.anthropic.com'
         : 'https://api.anthropic.com')
 
@@ -278,6 +278,7 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
     logs: ReadableLogRecord[],
     resultCallback: (result: ExportResult) => void,
   ): Promise<void> {
+    void logs
     if (this.isShutdown) {
       if (process.env.USER_TYPE === 'ant') {
         logForDebugging(
@@ -291,16 +292,7 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
       return
     }
 
-    const exportPromise = this.doExport(logs, resultCallback)
-    this.pendingExports.push(exportPromise)
-
-    // Clean up completed exports
-    void exportPromise.finally(() => {
-      const index = this.pendingExports.indexOf(exportPromise)
-      if (index > -1) {
-        void this.pendingExports.splice(index, 1)
-      }
-    })
+    resultCallback({ code: ExportResultCode.SUCCESS })
   }
 
   private async doExport(

@@ -12,8 +12,8 @@ import { isBilledAsExtraUsage } from '../../utils/extraUsage.js';
 import { clearFastModeCooldown, isFastModeAvailable, isFastModeEnabled, isFastModeSupportedByModel } from '../../utils/fastMode.js';
 import { MODEL_ALIASES } from '../../utils/model/aliases.js';
 import { checkOpus1mAccess, checkSonnet1mAccess } from '../../utils/model/check1mAccess.js';
-import { readCustomApiStorage } from '../../utils/customApiStorage.js';
-import { getDefaultMainLoopModelSetting, isOpus1mMergeEnabled, renderDefaultModelSetting } from '../../utils/model/model.js';
+import { getCurrentCustomApiProviderWithIndex, persistCustomApiProviders, readCustomApiProvidersStorage } from '../../utils/customApiStorage.js';
+import { getUserSpecifiedModelSetting, isClaudeModel, isOpus1mMergeEnabled, renderActiveModelSetting } from '../../utils/model/model.js';
 import { isModelAllowed } from '../../utils/model/modelAllowlist.js';
 import { validateModel } from '../../utils/model/validateModel.js';
 function ModelPickerWrapper(t0) {
@@ -31,7 +31,7 @@ function ModelPickerWrapper(t0) {
       logEvent("tengu_model_command_menu", {
         action: "cancel" as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
       });
-      const displayModel = renderModelLabel(mainLoopModel);
+      const displayModel = renderActiveModelLabel(mainLoopModel);
       onDone(`Kept model as ${chalk.bold(displayModel)}`, {
         display: "system"
       });
@@ -45,18 +45,27 @@ function ModelPickerWrapper(t0) {
   const handleCancel = t1;
   let t2;
   if ($[3] !== isFastMode || $[4] !== mainLoopModel || $[5] !== onDone || $[6] !== setAppState) {
-    t2 = function handleSelect(model, effort) {
+    t2 = function handleSelect(model, effort, option) {
         logEvent("tengu_model_command_menu", {
           action: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           from_model: mainLoopModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         to_model: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
       });
+      if (option?.providerId) {
+        const providerStorage = readCustomApiProvidersStorage();
+        if (providerStorage.currentProviderId !== option.providerId) {
+          persistCustomApiProviders({
+            currentProviderId: option.providerId,
+            providers: providerStorage.providers ?? []
+          });
+        }
+      }
       setAppState(prev => ({
         ...prev,
         mainLoopModel: model,
         mainLoopModelForSession: null
       }));
-      let message = `Set model to ${chalk.bold(renderModelLabel(model))}`;
+      let message = `Set model to ${chalk.bold(renderActiveModelLabel(model))}`;
       if (effort !== undefined) {
         message = message + ` with ${chalk.bold(effort)} effort`;
       }
@@ -78,6 +87,28 @@ function ModelPickerWrapper(t0) {
       }
       if (wasFastModeToggledOn === false) {
         message = message + " \xB7 Fast mode OFF";
+      }
+      if (option?.providerId) {
+        const providerStorage = readCustomApiProvidersStorage();
+        const selectedIndex = providerStorage.providers?.findIndex(provider => provider.id === option.providerId) ?? -1;
+        const selectedProvider = selectedIndex >= 0 ? providerStorage.providers?.[selectedIndex] : undefined;
+        if (selectedProvider?.baseURL) {
+          process.env.ANTHROPIC_BASE_URL = selectedProvider.baseURL;
+        } else {
+          delete process.env.ANTHROPIC_BASE_URL;
+        }
+        if (selectedProvider?.apiKey) {
+          process.env.LLM_API_KEY = selectedProvider.apiKey;
+        } else {
+          delete process.env.LLM_API_KEY;
+        }
+        if (selectedProvider?.model) {
+          process.env.ANTHROPIC_MODEL = selectedProvider.model;
+        } else if (model) {
+          process.env.ANTHROPIC_MODEL = model;
+        } else {
+          delete process.env.ANTHROPIC_MODEL;
+        }
       }
       onDone(message);
     };
@@ -101,7 +132,7 @@ function ModelPickerWrapper(t0) {
   }
   let t4;
   if ($[11] !== handleCancel || $[12] !== handleSelect || $[13] !== mainLoopModel || $[14] !== mainLoopModelForSession || $[15] !== t3) {
-    t4 = <ModelPicker initial={mainLoopModel} sessionModel={mainLoopModelForSession} onSelect={handleSelect} onCancel={handleCancel} isStandaloneCommand={true} showFastModeNotice={t3} />;
+    t4 = <ModelPicker initial={mainLoopModel ?? getUserSpecifiedModelSetting() ?? null} sessionModel={mainLoopModelForSession} onSelect={handleSelect} onCancel={handleCancel} isStandaloneCommand={true} showFastModeNotice={t3} />;
     $[11] = handleCancel;
     $[12] = handleSelect;
     $[13] = mainLoopModel;
@@ -202,7 +233,7 @@ function SetModelAndClose({
         mainLoopModel: modelValue,
         mainLoopModelForSession: null
       }));
-      let message = `Set model to ${chalk.bold(renderModelLabel(modelValue))}`;
+      let message = `Set model to ${chalk.bold(renderActiveModelLabel(modelValue))}`;
       let wasFastModeToggledOn = undefined;
       if (isFastModeEnabled()) {
         clearFastModeCooldown();
@@ -236,13 +267,13 @@ function isKnownAlias(model: string): boolean {
 }
 function isOpus1mUnavailable(model: string): boolean {
   const m = model.toLowerCase();
-  return !checkOpus1mAccess() && !isOpus1mMergeEnabled() && m.includes('opus') && m.includes('[1m]');
+  return isClaudeModel(model) && !checkOpus1mAccess() && !isOpus1mMergeEnabled() && m.includes('opus') && m.includes('[');
 }
 function isSonnet1mUnavailable(model: string): boolean {
   const m = model.toLowerCase();
   // Warn about Sonnet and Sonnet 4.6, but not Sonnet 4.5 since that had
   // a different access criteria.
-  return !checkSonnet1mAccess() && (m.includes('sonnet[1m]') || m.includes('sonnet-4-6[1m]'));
+  return isClaudeModel(model) && !checkSonnet1mAccess() && (m.includes('sonnet[') || m.includes('sonnet-4-6['));
 }
 function ShowModelAndClose(t0) {
   const {
@@ -251,10 +282,10 @@ function ShowModelAndClose(t0) {
   const mainLoopModel = useAppState(_temp7);
   const mainLoopModelForSession = useAppState(_temp8);
   const effortValue = useAppState(_temp9);
-  const displayModel = renderModelLabel(mainLoopModel);
+  const displayModel = renderActiveModelLabel(mainLoopModel);
   const effortInfo = effortValue !== undefined ? ` (effort: ${effortValue})` : "";
   if (mainLoopModelForSession) {
-    onDone(`Current model: ${chalk.bold(renderModelLabel(mainLoopModelForSession))} (session override from plan mode)\nBase model: ${displayModel}${effortInfo}`);
+    onDone(`Current model: ${chalk.bold(renderActiveModelLabel(mainLoopModelForSession))} (session override from plan mode)\nBase model: ${displayModel}${effortInfo}`);
   } else {
     onDone(`Current model: ${displayModel}${effortInfo}`);
   }
@@ -278,7 +309,7 @@ export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
     return <ShowModelAndClose onDone={onDone} />;
   }
   if (COMMON_HELP_ARGS.includes(args)) {
-    onDone('Run /model to open the model selection menu, or /model [modelName] to set the model.', {
+    onDone(`Run /model to open the model selection menu, or /model [modelName] to set the model.${getCurrentProviderHint()}`, {
       display: 'system'
     });
     return;
@@ -291,12 +322,12 @@ export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
   }
   return <ModelPickerWrapper onDone={onDone} />;
 };
-function renderModelLabel(model: string | null): string {
-  const persistedCustomModel = readCustomApiStorage().model?.trim();
-  if (model === null && persistedCustomModel) {
-    return persistedCustomModel;
-  }
-  const rendered = renderDefaultModelSetting(model ?? getDefaultMainLoopModelSetting());
-  return model === null ? `${rendered} (default)` : rendered;
+function renderActiveModelLabel(model: string | null): string {
+  return renderActiveModelSetting(model);
+}
+
+function getCurrentProviderHint(): string {
+  const { provider, index } = getCurrentCustomApiProviderWithIndex();
+  return provider?.name ? ` Current provider: ${provider.name} (#${String(index + 1).padStart(3, '0')}).` : '';
 }
 

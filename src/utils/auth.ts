@@ -254,8 +254,7 @@ export function getAnthropicApiKeyWithSource(
     ? undefined
     : process.env.LLM_API_KEY
 
-  const persistedCustomApiKey =
-    readCustomApiStorage().apiKey || getGlobalConfig().customApiEndpoint?.apiKey
+  const persistedCustomApiKey = readCustomApiStorage().apiKey
   const effectiveApiKeyEnv = apiKeyEnv || persistedCustomApiKey
 
   // Always check for direct environment variable when the user ran claude --print.

@@ -13,7 +13,7 @@ import { OAuthService } from '../services/oauth/index.js';
 import { getOauthAccountInfo, validateForceLoginOrg } from '../utils/auth.js';
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js';
 import { normalizeApiKeyForConfig } from '../utils/authPortable.js';
-import { readCustomApiStorage, writeCustomApiStorage } from '../utils/customApiStorage.js';
+import { getCurrentCustomApiProviderWithIndex, persistCustomApiProviders, readCurrentCustomApiProvider } from '../utils/customApiStorage.js';
 import { logError } from '../utils/log.js';
 import { getSettings_DEPRECATED } from '../utils/settings/settings.js';
 import { Select } from './CustomSelect/select.js';
@@ -26,7 +26,8 @@ type Props = {
   mode?: 'login' | 'setup-token';
   forceLoginMethod?: 'claudeai' | 'console';
 };
-type CompatibleApiProvider = 'anthropic' | 'openai';
+type CompatibleApiProvider = 'anthropic' | 'openai' | 'gemini';
+type OpenAICompatMode = 'chat_completions' | 'responses';
 type OAuthStatus = {
   state: 'idle';
 } // Initial state, waiting to select login method
@@ -36,6 +37,7 @@ type OAuthStatus = {
 | {
   state: 'custom_config';
   provider: CompatibleApiProvider;
+  openaiCompatMode?: OpenAICompatMode;
   step: 'baseURL' | 'apiKey' | 'model';
 } // Collect custom compatible API endpoint config
 | {
@@ -73,11 +75,9 @@ export function ConsoleOAuthFlow({
   const forceLoginMethod = forceLoginMethodProp ?? settings.forceLoginMethod;
   const orgUUID = settings.forceLoginOrgUUID;
   const forcedMethodMessage = forceLoginMethod === 'claudeai' ? 'Login method pre-selected: Subscription Plan (Claude Pro/Max)' : forceLoginMethod === 'console' ? 'Login method pre-selected: API Usage Billing (Anthropic Console)' : null;
-  const persistedCustomApiEndpoint = useMemo(() => ({
-    ...(getGlobalConfig().customApiEndpoint ?? {}),
-    ...readCustomApiStorage()
-  }), []);
+  const persistedCustomApiEndpoint = useMemo(() => readCurrentCustomApiProvider() ?? {}, []);
   const persistedProvider = persistedCustomApiEndpoint.provider ?? 'anthropic';
+  const persistedOpenAICompatMode = persistedCustomApiEndpoint.openaiCompatMode ?? 'chat_completions';
   const terminal = useTerminalNotification();
   const [oauthStatus, setOAuthStatus] = useState<OAuthStatus>(() => {
     if (mode === 'setup-token') {
@@ -98,11 +98,12 @@ export function ConsoleOAuthFlow({
     state: 'provider_select' as const
   };
   const [compatibleApiProvider, setCompatibleApiProvider] = useState<CompatibleApiProvider>(persistedProvider);
+  const [openAICompatMode, setOpenAICompatMode] = useState<OpenAICompatMode>(persistedOpenAICompatMode);
   const [pastedCode, setPastedCode] = useState('');
   const [cursorOffset, setCursorOffset] = useState(0);
-  const [customBaseURL, setCustomBaseURL] = useState(persistedCustomApiEndpoint.baseURL ?? process.env.LLM_BASE_URL ?? '');
+  const [customBaseURL, setCustomBaseURL] = useState(persistedCustomApiEndpoint.baseURL ?? process.env.ANTHROPIC_BASE_URL ?? '');
   const [customApiKey, setCustomApiKey] = useState(persistedCustomApiEndpoint.apiKey ?? process.env.LLM_API_KEY ?? '');
-  const [customModel, setCustomModel] = useState(persistedCustomApiEndpoint.model ?? process.env.LLM_MODEL ?? '');
+  const [customModel, setCustomModel] = useState(persistedCustomApiEndpoint.model ?? process.env.ANTHROPIC_MODEL ?? '');
   const [oauthService] = useState(() => new OAuthService());
   const [loginWithClaudeAi, setLoginWithClaudeAi] = useState(() => {
     // Use Claude AI auth for setup-token mode to support user:inference scope
@@ -116,11 +117,15 @@ export function ConsoleOAuthFlow({
   const [isCustomInputPasting, setIsCustomInputPasting] = useState(false);
   const textInputColumns = useTerminalSize().columns - PASTE_HERE_MSG.length - 1;
 
-  const startCompatibleApiConfig = useCallback((provider: CompatibleApiProvider) => {
+  const startCompatibleApiConfig = useCallback((provider: CompatibleApiProvider, mode?: OpenAICompatMode) => {
     setCompatibleApiProvider(provider);
+    if (mode) {
+      setOpenAICompatMode(mode);
+    }
     setOAuthStatus({
       state: 'custom_config',
       provider,
+      openaiCompatMode: mode,
       step: 'baseURL'
     });
   }, []);
@@ -191,32 +196,43 @@ export function ConsoleOAuthFlow({
     const nextApiKey = customApiKey.trim();
     const nextModel = customModel.trim();
     const normalizedKey = nextApiKey ? normalizeApiKeyForConfig(nextApiKey) : null;
-    const nextSavedModels = nextModel ? [...new Set([...(persistedCustomApiEndpoint.savedModels ?? []), nextModel])] : persistedCustomApiEndpoint.savedModels ?? [];
-    process.env.LLM_BASE_URL = nextBaseURL;
+    const currentProviderState = getCurrentCustomApiProviderWithIndex();
+    const currentProvider = currentProviderState.provider;
+    const nextSavedModels = nextModel ? [...new Set([...(currentProvider?.savedModels ?? persistedCustomApiEndpoint.savedModels ?? []), nextModel])] : currentProvider?.savedModels ?? persistedCustomApiEndpoint.savedModels ?? [];
+    process.env.ANTHROPIC_BASE_URL = nextBaseURL;
     process.env.LLM_API_KEY = nextApiKey;
-    process.env.LLM_MODEL = nextModel;
+    process.env.ANTHROPIC_MODEL = nextModel;
     saveGlobalConfig(current => ({
       ...current,
-      customApiEndpoint: {
-        provider: compatibleApiProvider,
-        baseURL: nextBaseURL,
-        apiKey: undefined,
-        model: nextModel,
-        savedModels: nextSavedModels
-      },
       customApiKeyResponses: normalizedKey ? {
         approved: [...new Set([...(current.customApiKeyResponses?.approved ?? []), normalizedKey])],
         rejected: (current.customApiKeyResponses?.rejected ?? []).filter(key => key !== normalizedKey)
       } : current.customApiKeyResponses
     }));
-    writeCustomApiStorage({
-      provider: compatibleApiProvider,
-      baseURL: nextBaseURL,
-      apiKey: nextApiKey,
-      model: nextModel,
-      savedModels: nextSavedModels
+    persistCustomApiProviders({
+      currentProviderId: currentProvider?.id,
+      providers: currentProvider ? [
+        ...((getGlobalConfig().customApiProviders ?? []).map(provider => provider.id === currentProvider.id ? {
+          ...provider,
+          provider: compatibleApiProvider,
+          openaiCompatMode: compatibleApiProvider === 'openai' ? openAICompatMode : undefined,
+          baseURL: nextBaseURL,
+          apiKey: nextApiKey,
+          model: nextModel,
+          savedModels: nextSavedModels
+        } : provider))
+      ] : [{
+        id: `provider-1-oauth`,
+        name: 'Provider 1',
+        provider: compatibleApiProvider,
+        openaiCompatMode: compatibleApiProvider === 'openai' ? openAICompatMode : undefined,
+        baseURL: nextBaseURL,
+        apiKey: nextApiKey,
+        model: nextModel,
+        savedModels: nextSavedModels
+      }]
     });
-  }, [compatibleApiProvider, customApiKey, customBaseURL, customModel, persistedCustomApiEndpoint.savedModels]);
+  }, [compatibleApiProvider, customApiKey, customBaseURL, customModel, openAICompatMode, persistedCustomApiEndpoint.savedModels]);
   const handleSubmitCustomConfig = useCallback((value: string) => {
     if (safeOauthStatus.state !== 'custom_config') {
       return;
@@ -286,7 +302,11 @@ export function ConsoleOAuthFlow({
       state: 'success'
     });
     void sendNotification({
-      message: safeOauthStatus.provider === 'openai' ? 'OpenAI-compatible endpoint saved' : 'Anthropic-compatible endpoint saved',
+      message: safeOauthStatus.provider === 'openai'
+        ? 'OpenAI-compatible endpoint saved'
+        : safeOauthStatus.provider === 'gemini'
+          ? 'Gemini endpoint saved'
+          : 'Anthropic-compatible endpoint saved',
       notificationType: 'auth_success'
     }, terminal);
   }, [safeOauthStatus, persistCustomEndpoint, terminal]);
@@ -463,7 +483,7 @@ export function ConsoleOAuthFlow({
             </Box>
           </Box>}
       <Box paddingLeft={1} flexDirection="column" gap={1}>
-        <OAuthStatusMessage oauthStatus={safeOauthStatus} mode={mode} startingMessage={startingMessage} forcedMethodMessage={forcedMethodMessage} showPastePrompt={showPastePrompt} pastedCode={pastedCode} setPastedCode={setPastedCode} cursorOffset={cursorOffset} setCursorOffset={setCursorOffset} textInputColumns={textInputColumns} handleSubmitCode={handleSubmitCode} setOAuthStatus={setOAuthStatus} setLoginWithClaudeAi={setLoginWithClaudeAi} customBaseURL={customBaseURL} customApiKey={customApiKey} customModel={customModel} setCustomBaseURL={setCustomBaseURL} setCustomApiKey={setCustomApiKey} setCustomModel={setCustomModel} isCustomInputPasting={isCustomInputPasting} setIsCustomInputPasting={setIsCustomInputPasting} handleSubmitCustomConfig={handleSubmitCustomConfig} startCompatibleApiConfig={startCompatibleApiConfig} compatibleApiProvider={compatibleApiProvider} />
+        <OAuthStatusMessage oauthStatus={safeOauthStatus} mode={mode} startingMessage={startingMessage} forcedMethodMessage={forcedMethodMessage} showPastePrompt={showPastePrompt} pastedCode={pastedCode} setPastedCode={setPastedCode} cursorOffset={cursorOffset} setCursorOffset={setCursorOffset} textInputColumns={textInputColumns} handleSubmitCode={handleSubmitCode} setOAuthStatus={setOAuthStatus} setLoginWithClaudeAi={setLoginWithClaudeAi} customBaseURL={customBaseURL} customApiKey={customApiKey} customModel={customModel} setCustomBaseURL={setCustomBaseURL} setCustomApiKey={setCustomApiKey} setCustomModel={setCustomModel} isCustomInputPasting={isCustomInputPasting} setIsCustomInputPasting={setIsCustomInputPasting} handleSubmitCustomConfig={handleSubmitCustomConfig} startCompatibleApiConfig={startCompatibleApiConfig} compatibleApiProvider={compatibleApiProvider} openAICompatMode={openAICompatMode} />
       </Box>
     </Box>;
 }
@@ -492,6 +512,7 @@ type OAuthStatusMessageProps = {
   handleSubmitCustomConfig: (value: string) => void;
   startCompatibleApiConfig: (provider: CompatibleApiProvider) => void;
   compatibleApiProvider: CompatibleApiProvider;
+  openAICompatMode: OpenAICompatMode;
 };
 function OAuthStatusMessage(t0) {
   const $ = _c(51);
@@ -519,28 +540,54 @@ function OAuthStatusMessage(t0) {
     setIsCustomInputPasting,
     handleSubmitCustomConfig,
     startCompatibleApiConfig,
-    compatibleApiProvider
+    compatibleApiProvider,
+    openAICompatMode
   } = t0;
   switch (oauthStatus.state) {
     case "provider_select":
       {
-        return <Box flexDirection="column" gap={1} marginTop={1}><Text bold={true}>Select Model API Format</Text><Text>Co-Code internally maintains the Anthropic Messages protocol; if you select OpenAI, it will use an intermediate layer to convert internal Messages requests into Chat Completions requests and then convert the return stream back into Messages events.</Text><Box><Select options={[{
+        return <Box flexDirection="column" gap={1} marginTop={1}><Text bold={true}>Select Model API Format</Text><Text>Co-Code internally maintains the Anthropic Messages protocol. For OpenAI-compatible endpoints, you can route those internal Messages requests through either Chat Completions or Responses and convert the return stream back into Messages events. Gemini uses a native adapter that maps Anthropic Messages semantics onto the Gemini API.</Text><Box><Select options={[{
           label: <Text>Anthropic-like API · <Text dimColor={true}>Use the interface compatible with `/v1/messages` directly.</Text></Text>,
           value: "anthropic"
         }, {
           label: <Text>OpenAI-like API · <Text dimColor={true}>Convert Anthropic Messages to Chat Completions</Text></Text>,
-          value: "openai"
-        }]} onChange={value_0 => startCompatibleApiConfig(value_0 as CompatibleApiProvider)} /></Box></Box>;
+          value: "openai:chat_completions"
+        }, {
+          label: <Text>OpenAI Responses-like API · <Text dimColor={true}>Convert Anthropic Messages to Responses</Text></Text>,
+          value: "openai:responses"
+        }, {
+          label: <Text>Gemini API · <Text dimColor={true}>Convert Anthropic Messages to native Gemini streaming</Text></Text>,
+          value: "gemini"
+        }]} onChange={value_0 => {
+          if (value_0 === 'anthropic') {
+            startCompatibleApiConfig('anthropic');
+            return;
+          }
+          if (value_0 === 'openai:responses') {
+            startCompatibleApiConfig('openai', 'responses');
+            return;
+          }
+          if (value_0 === 'gemini') {
+            startCompatibleApiConfig('gemini');
+            return;
+          }
+          startCompatibleApiConfig('openai', 'chat_completions');
+        }} /></Box></Box>;
       }
     case "custom_config":
       {
         const isOpenAIProvider = oauthStatus.provider === 'openai';
-        const label = oauthStatus.step === 'baseURL' ? isOpenAIProvider ? 'Enter the OpenAI Chat Completions compatible base URL:' : 'Enter the Anthropic Messages compatible base URL:' : oauthStatus.step === 'apiKey' ? isOpenAIProvider ? 'Input Custom LLM API Key:' : 'Input Anthropic API Key:' : 'Enter the default model name:';
+        const isGeminiProvider = oauthStatus.provider === 'gemini';
+        const currentOpenAICompatMode = oauthStatus.openaiCompatMode ?? openAICompatMode;
+        const openAIFormatLabel = currentOpenAICompatMode === 'responses' ? 'OpenAI Responses compatible format' : 'OpenAI Chat Completions compatible format';
+        const currentProviderLabel = isOpenAIProvider ? openAIFormatLabel : isGeminiProvider ? 'Gemini native API format' : 'Anthropic Messages compatible format';
+        const pathSuffix = isOpenAIProvider ? currentOpenAICompatMode === 'responses' ? '/responses' : '/chat/completions' : isGeminiProvider ? '/models/{model}:streamGenerateContent' : '/v1/messages';
+        const label = oauthStatus.step === 'baseURL' ? isOpenAIProvider ? `Enter the ${currentOpenAICompatMode === 'responses' ? 'OpenAI Responses' : 'OpenAI Chat Completions'} compatible base URL:` : isGeminiProvider ? 'Enter the Gemini API base URL:' : 'Enter the Anthropic Messages compatible base URL:' : oauthStatus.step === 'apiKey' ? isOpenAIProvider ? 'Input Custom LLM API Key:' : isGeminiProvider ? 'Input Gemini API Key:' : 'Input Anthropic API Key:' : 'Enter the default model name:';
         const value = oauthStatus.step === 'baseURL' ? customBaseURL : oauthStatus.step === 'apiKey' ? customApiKey : customModel;
         const onChange = oauthStatus.step === 'baseURL' ? setCustomBaseURL : oauthStatus.step === 'apiKey' ? setCustomApiKey : setCustomModel;
-        const placeholder = oauthStatus.step === 'baseURL' ? isOpenAIProvider ? 'http(s)://your-openai-compatible-endpoint.example.com' : 'http(s)://your-anthropic-compatible-endpoint.example.com' : oauthStatus.step === 'apiKey' ? 'sk-...' : isOpenAIProvider ? 'gpt-4o-mini' : 'claude-3-5-sonnet-latest';
+        const placeholder = oauthStatus.step === 'baseURL' ? isOpenAIProvider ? 'http(s)://your-openai-compatible-endpoint.example.com/v1' : isGeminiProvider ? 'https://generativelanguage.googleapis.com/v1beta' : 'http(s)://your-anthropic-compatible-endpoint.example.com' : oauthStatus.step === 'apiKey' ? 'sk-...' : isOpenAIProvider ? 'gpt-4o-mini' : isGeminiProvider ? 'gemini-2.5-pro' : 'claude-3-5-sonnet-latest';
         const mask = oauthStatus.step === 'apiKey' ? '*' : undefined;
-        return <Box flexDirection="column" gap={1} marginTop={1}><Text bold={true}>Configure compatible interfaces</Text><Text>{compatibleApiProvider === 'openai' ? 'Current selection: OpenAI Chat Completions compatible format' : 'Current selection: Anthropic Messages compatible format'}</Text><Text>{label}</Text><Box flexDirection="row"><TextInput value={value} onChange={onChange} onSubmit={handleSubmitCustomConfig} onIsPastingChange={setIsCustomInputPasting} cursorOffset={cursorOffset} onChangeCursorOffset={setCursorOffset} columns={oauthStatus.step === 'baseURL' ? Math.max(20, textInputColumns - 12) : textInputColumns} focus={true} showCursor={true} placeholder={placeholder} mask={mask} dimColor={oauthStatus.step === 'model' && value.length === 0} />{oauthStatus.step === 'baseURL' ? <Text dimColor={true}>{isOpenAIProvider ? '/v1/chat/completions' : '/v1/messages'}</Text> : null}</Box><Text dimColor={true}>{isCustomInputPasting ? 'Press Enter to save the current item and continue.' : 'Press Enter to save the current item and continue.'}</Text></Box>;
+        return <Box flexDirection="column" gap={1} marginTop={1}><Text bold={true}>Configure compatible interfaces</Text><Text>{`Current selection: ${currentProviderLabel}`}</Text><Text>{label}</Text><Box flexDirection="row"><TextInput value={value} onChange={onChange} onSubmit={handleSubmitCustomConfig} onIsPastingChange={setIsCustomInputPasting} cursorOffset={cursorOffset} onChangeCursorOffset={setCursorOffset} columns={oauthStatus.step === 'baseURL' ? Math.max(20, textInputColumns - 12) : textInputColumns} focus={true} showCursor={true} placeholder={placeholder} mask={mask} dimColor={oauthStatus.step === 'model' && value.length === 0} />{oauthStatus.step === 'baseURL' ? <Text dimColor={true}>{pathSuffix}</Text> : null}</Box><Text dimColor={true}>{isCustomInputPasting ? 'Press Enter to save the current item and continue.' : 'Press Enter to save the current item and continue.'}</Text></Box>;
       }
     case "idle":
       {

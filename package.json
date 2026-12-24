@@ -62,6 +62,7 @@
     "fuse.js": "*",
     "get-east-asian-width": "*",
     "google-auth-library": "*",
+    "he": "^1.2.0",
     "highlight.js": "*",
     "https-proxy-agent": "*",
     "ignore": "*",

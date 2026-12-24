@@ -182,12 +182,24 @@ export type OutputStyle = string
 
 export type GlobalConfig = {
   customApiEndpoint?: {
-    provider?: 'anthropic' | 'openai'
+    provider?: 'anthropic' | 'openai' | 'gemini'
+    openaiCompatMode?: 'chat_completions' | 'responses'
     baseURL?: string
     apiKey?: string
     model?: string
     savedModels?: string[]
   }
+  customApiProviders?: {
+    id: string
+    name?: string
+    provider?: 'anthropic' | 'openai' | 'gemini'
+    openaiCompatMode?: 'chat_completions' | 'responses'
+    baseURL?: string
+    apiKey?: string
+    model?: string
+    savedModels?: string[]
+  }[]
+  currentCustomApiProviderId?: string
   /**
    * @deprecated Use settings.apiKeyHelper instead.
    */
@@ -592,11 +604,15 @@ export type GlobalConfig = {
 function createDefaultGlobalConfig(): GlobalConfig {
   return {
     customApiEndpoint: {
+      provider: undefined,
+      openaiCompatMode: undefined,
       baseURL: undefined,
       apiKey: undefined,
       model: undefined,
       savedModels: [],
     },
+    customApiProviders: [],
+    currentCustomApiProviderId: undefined,
     numStartups: 0,
     installMethod: undefined,
     autoUpdates: undefined,
@@ -632,6 +648,11 @@ function createDefaultGlobalConfig(): GlobalConfig {
     cachedGrowthBookFeatures: {},
     respectGitignore: true,
     copyFullResponse: false,
+    companion: {
+      name: 'Buddy',
+      personality: 'A friendly little companion who reacts with short, playful comments.',
+      hatchedAt: Date.now(),
+    },
   }
 }
 
@@ -639,6 +660,8 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfig = createDefaultGlobalConfig()
 
 export const GLOBAL_CONFIG_KEYS = [
   'customApiEndpoint',
+  'customApiProviders',
+  'currentCustomApiProviderId',
   'apiKeyHelper',
   'installMethod',
   'autoUpdates',

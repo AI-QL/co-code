@@ -753,13 +753,13 @@ export function getAssistantMessageFromError(
   // Ants using new or unknown org IDs that haven't been gated in.
   if (
     process.env.USER_TYPE === 'ant' &&
-    !process.env.LLM_MODEL &&
+    !process.env.ANTHROPIC_MODEL &&
     error instanceof Error &&
     error.message.toLowerCase().includes('invalid model name')
   ) {
     // Get organization ID from config - only use OAuth account data when actively using OAuth
     const orgId = getOauthAccountInfo()?.organizationUuid
-    const baseMsg = `[ANT-ONLY] Your org isn't gated into the \`${model}\` model. Either run \`claude\` with \`LLM_MODEL=${getDefaultMainLoopModelSetting()}\``
+    const baseMsg = `[ANT-ONLY] Your org isn't gated into the \`${model}\` model. Either run \`claude\` with \`ANTHROPIC_MODEL=${getDefaultMainLoopModelSetting()}\``
     const msg = orgId
       ? `${baseMsg} or share your orgId (${orgId}) in ${MACRO.FEEDBACK_CHANNEL} for help getting access.`
       : `${baseMsg} or reach out in ${MACRO.FEEDBACK_CHANNEL} for help getting access.`
@@ -904,16 +904,16 @@ export function getAssistantMessageFromError(
   // available. Guide the user to /model so they can pick a valid one.
   // For 3P users, suggest a specific fallback model they can try.
   if (error instanceof APIError && error.status === 404) {
-    if (getGlobalConfig().customApiEndpoint?.baseURL) {
+    if (process.env.ANTHROPIC_BASE_URL) {
       return createAssistantAPIErrorMessage({
-        content: `Custom gateway request failed with 404 for model ${model}. This usually means the relay endpoint is incompatible with Co-Code's current request shape, rather than the model name itself. Current gateway: ${process.env.LLM_BASE_URL}.`,
+        content: `Custom gateway request failed with 404 for model ${model}. This usually means the relay endpoint is incompatible with Co-Code's current request shape, rather than the model name itself. Current gateway: ${process.env.ANTHROPIC_BASE_URL}.`,
         error: 'invalid_request',
       })
     }
     const switchCmd = getIsNonInteractiveSession() ? '--model' : '/model'
     const fallbackSuggestion = get3PModelFallbackSuggestion(model)
-    const customGatewayHint = process.env.LLM_BASE_URL
-      ? ` Current gateway: ${process.env.LLM_BASE_URL}. If this is a relay/proxy, keep the custom model name as provided by that service.`
+    const customGatewayHint = process.env.ANTHROPIC_BASE_URL
+      ? ` Current gateway: ${process.env.ANTHROPIC_BASE_URL}. If this is a relay/proxy, keep the custom model name as provided by that service.`
       : ''
     return createAssistantAPIErrorMessage({
       content: fallbackSuggestion

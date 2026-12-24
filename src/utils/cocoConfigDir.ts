@@ -1,10 +1,10 @@
 import { homedir } from 'os'
 import { join } from 'path'
 
-export function getDogeConfigDir(): string {
+export function getCocoConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.coco')
 }
 
-export function getDogeGlobalConfigFile(): string {
-  return join(getDogeConfigDir(), '.claude.json')
+export function getCocoGlobalConfigFile(): string {
+  return join(getCocoConfigDir(), '.claude.json')
 }

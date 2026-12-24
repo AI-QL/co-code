@@ -1,7 +1,7 @@
 import { isRemoteManagedSettingsEligible } from '../services/remoteManagedSettings/syncCache.js'
 import { clearCACertsCache } from './caCerts.js'
 import { getGlobalConfig } from './config.js'
-import { readCustomApiStorage } from './customApiStorage.js'
+import { readCurrentCustomApiProvider } from './customApiStorage.js'
 import { isEnvTruthy } from './envUtils.js'
 import {
   isProviderManagedEnvVar,
@@ -27,7 +27,7 @@ function withoutSSHTunnelVars(
   if (!env || !process.env.ANTHROPIC_UNIX_SOCKET) return env || {}
   const {
     ANTHROPIC_UNIX_SOCKET: _1,
-    LLM_BASE_URL: _2,
+    ANTHROPIC_BASE_URL: _2,
     LLM_API_KEY: _3,
     ANTHROPIC_AUTH_TOKEN: _4,
     CLAUDE_CODE_OAUTH_TOKEN: _5,
@@ -101,7 +101,7 @@ function filterSettingsEnv(
  *
  * Project-scoped sources (projectSettings, localSettings) are excluded because they live
  * inside the project directory and could be committed by a malicious actor to redirect
- * traffic (e.g., LLM_BASE_URL) to an attacker-controlled server.
+ * traffic (e.g., ANTHROPIC_BASE_URL) to an attacker-controlled server.
  */
 const TRUSTED_SETTING_SOURCES = [
   'userSettings',
@@ -112,10 +112,10 @@ const TRUSTED_SETTING_SOURCES = [
 /**
  * Apply environment variables from trusted sources to process.env.
  * Called before the trust dialog so that user/enterprise env vars like
- * LLM_BASE_URL take effect during first-run/onboarding.
+ * ANTHROPIC_BASE_URL take effect during first-run/onboarding.
  *
  * For trusted sources (user settings, managed settings, CLI flags), ALL env vars
- * are applied — including ones like LLM_BASE_URL that would be dangerous
+ * are applied — including ones like ANTHROPIC_BASE_URL that would be dangerous
  * from project-scoped settings.
  *
  * For project-scoped sources (projectSettings, localSettings), only safe env vars
@@ -152,7 +152,7 @@ export function applySafeConfigEnvironmentVariables(): void {
 
   // Compute remote-managed-settings eligibility now, with userSettings and
   // flagSettings env applied. Eligibility reads CLAUDE_CODE_USE_BEDROCK,
-  // LLM_BASE_URL — both settable via settings.env.
+  // ANTHROPIC_BASE_URL — both settable via settings.env.
   // getSettingsForSource('policySettings') below consults the remote cache,
   // which guards on this. The two-phase structure makes the ordering
   // dependency visible: non-policy env → eligibility → policy env.
@@ -202,20 +202,21 @@ export function applyConfigEnvironmentVariables(): void {
 }
 
 function applyPersistedCustomApiEndpointEnv(): void {
-  const customApiEndpoint = {
-    ...(getGlobalConfig().customApiEndpoint ?? {}),
-    ...readCustomApiStorage(),
+  const currentProvider = readCurrentCustomApiProvider()
+
+  delete process.env.ANTHROPIC_BASE_URL
+  delete process.env.LLM_API_KEY
+  delete process.env.ANTHROPIC_MODEL
+
+  if (currentProvider?.baseURL) {
+    process.env.ANTHROPIC_BASE_URL = currentProvider.baseURL
   }
 
-  if (customApiEndpoint?.baseURL) {
-    process.env.LLM_BASE_URL = customApiEndpoint.baseURL
+  if (currentProvider?.apiKey) {
+    process.env.LLM_API_KEY = currentProvider.apiKey
   }
 
-  if (customApiEndpoint?.apiKey) {
-    process.env.LLM_API_KEY = customApiEndpoint.apiKey
-  }
-
-  if (customApiEndpoint?.model) {
-    process.env.LLM_MODEL = customApiEndpoint.model
+  if (currentProvider?.model) {
+    process.env.ANTHROPIC_MODEL = currentProvider.model
   }
 }
