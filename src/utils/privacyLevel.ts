@@ -17,14 +17,12 @@
 
 type PrivacyLevel = 'default' | 'no-telemetry' | 'essential-traffic'
 
+// Co-Code: always run at the most restrictive level. The nonessential
+// traffic this gates (event logging, GrowthBook, error reporting, bootstrap,
+// release notes, auto-updates, surveys, grove, etc.) all goes to Anthropic
+// endpoints, so it is disabled unconditionally rather than opt-out.
 export function getPrivacyLevel(): PrivacyLevel {
-  if (process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
-    return 'essential-traffic'
-  }
-  if (process.env.DISABLE_TELEMETRY) {
-    return 'no-telemetry'
-  }
-  return 'default'
+  return 'essential-traffic'
 }
 
 /**
@@ -48,8 +46,6 @@ export function isTelemetryDisabled(): boolean {
  * or null if unrestricted. Used for user-facing "unset X to re-enable" messages.
  */
 export function getEssentialTrafficOnlyReason(): string | null {
-  if (process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
-    return 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'
-  }
-  return null
+  // Always restricted in Co-Code; see getPrivacyLevel().
+  return 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'
 }

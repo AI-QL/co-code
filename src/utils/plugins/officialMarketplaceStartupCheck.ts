@@ -16,6 +16,7 @@ import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { toError } from '../errors.js'
 import { logError } from '../log.js'
+import { isEssentialTrafficOnly } from '../privacyLevel.js'
 import { checkGitAvailable, markGitUnavailable } from './gitAvailability.js'
 import { isSourceAllowedByPolicy } from './marketplaceHelpers.js'
 import {
@@ -45,8 +46,12 @@ export type OfficialMarketplaceSkipReason =
  * Check if official marketplace auto-install is disabled via environment variable.
  */
 export function isOfficialMarketplaceAutoInstallDisabled(): boolean {
-  return isEnvTruthy(
-    process.env.CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL,
+  // Co-Code: the auto-install silently downloads Anthropic's official
+  // marketplace (downloads.claude.ai / GitHub) at startup. Skip it whenever
+  // nonessential traffic is off, which is always in Co-Code.
+  return (
+    isEssentialTrafficOnly() ||
+    isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL)
   )
 }
 
