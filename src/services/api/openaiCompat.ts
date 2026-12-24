@@ -202,10 +202,20 @@ export function convertAnthropicRequestToOpenAI(input: {
         const toolUseId =
           typeof result.tool_use_id === 'string' ? result.tool_use_id : undefined
         const content = result.content
+        // When the tool result carries images (e.g. Read on a PNG), send them
+        // as image_url parts inside the tool message, as DeepSeek's vision
+        // guide documents. Stringifying them would hand the model raw base64.
+        const hasImage =
+          Array.isArray(content) &&
+          (content as AnyBlock[]).some(block => block.type === 'image')
         messages.push({
           role: 'tool',
           tool_call_id: toolUseId,
-          content: typeof content === 'string' ? content : JSON.stringify(content),
+          content: hasImage
+            ? mapAnthropicUserBlocksToOpenAIContent(content as AnyBlock[])
+            : typeof content === 'string'
+              ? content
+              : JSON.stringify(content),
         })
       }
       continue
