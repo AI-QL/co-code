@@ -248,7 +248,11 @@ import {
 import { getInitializationStatus } from '../lsp/manager.js'
 import { isToolFromMcpServer } from '../mcp/utils.js'
 import { withStreamingVCR, withVCR } from '../vcr.js'
-import { CLIENT_REQUEST_ID_HEADER, getAnthropicClient } from './client.js'
+import {
+  CLIENT_REQUEST_ID_HEADER,
+  getAnthropicClient,
+  getGlobalCompatProvider,
+} from './client.js'
 import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
@@ -1832,7 +1836,9 @@ async function* queryModel(
             )
           : undefined
         const customApiConfig = configuredProvider ?? readCustomApiStorage()
-        const compatProvider = customApiConfig.provider ?? 'anthropic'
+        // Must match the client selection in getAnthropicClient(), which falls
+        // back to CLAUDE_CODE_COMPATIBLE_API_PROVIDER when no provider is saved.
+        const compatProvider = customApiConfig.provider ?? getGlobalCompatProvider()
         const openAICompatMode = customApiConfig.openaiCompatMode ?? 'chat_completions'
 
         // OpenAI-compatible APIs (DeepSeek, etc.) have max_tokens limits (typically 8192).

@@ -204,6 +204,13 @@ export function applyConfigEnvironmentVariables(): void {
 function applyPersistedCustomApiEndpointEnv(): void {
   const currentProvider = readCurrentCustomApiProvider()
 
+  // With no saved provider, keep env-based configuration (e.g. CI) intact.
+  // The reset below only exists so that switching providers does not mix
+  // values from the previous provider with the new one.
+  if (!currentProvider) {
+    return
+  }
+
   delete process.env.ANTHROPIC_BASE_URL
   delete process.env.LLM_API_KEY
   delete process.env.ANTHROPIC_MODEL

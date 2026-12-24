@@ -341,7 +341,7 @@ export async function getAnthropicClient({
   return new Anthropic(clientConfig)
 }
 
-function getGlobalCompatProvider(): 'anthropic' | 'openai' | 'gemini' {
+export function getGlobalCompatProvider(): 'anthropic' | 'openai' | 'gemini' {
   return process.env.CLAUDE_CODE_COMPATIBLE_API_PROVIDER === 'openai'
     ? 'openai'
     : process.env.CLAUDE_CODE_COMPATIBLE_API_PROVIDER === 'gemini'
